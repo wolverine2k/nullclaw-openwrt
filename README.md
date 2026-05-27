@@ -132,6 +132,77 @@ zig build -Doptimize=ReleaseSmall
 zig build test --summary all
 ```
 
+### OpenWrt ARMv7 router build
+
+Use `openwrt-compile.sh` for OpenWrt routers matching this profile:
+
+```text
+OpenWrt: 24.10.2
+Shell: BusyBox v1.36.1 ash
+opkg architecture: arm_cortex-a7_neon-vfpv4
+uname -m: armv7l
+CPU: ARMv7 Cortex-A7 class, hard-float, NEON/VFPv4
+```
+
+Build from a Linux/macOS host:
+
+```bash
+./openwrt-compile.sh
+```
+
+The script uses the pinned Zig toolchain (`0.16.0`) and builds a static
+ReleaseSmall binary with:
+
+```bash
+zig build \
+  -Dtarget=arm-linux-musleabihf \
+  -Dcpu=cortex_a7 \
+  -Doptimize=ReleaseSmall \
+  -Dstatic=true \
+  -Dengines=base \
+  -Dchannels=cli \
+  -Dembedded_wasm3=false \
+  --summary all
+```
+
+Why these flags:
+
+- `arm-linux-musleabihf` matches OpenWrt's 32-bit ARM Linux userspace with musl
+  and hard-float ABI.
+- `cortex_a7` matches the router CPU family and the
+  `arm_cortex-a7_neon-vfpv4` OpenWrt package architecture.
+- `-Dstatic=true` avoids relying on router-side shared libraries.
+- `-Dengines=base`, `-Dchannels=cli`, and `-Dembedded_wasm3=false` keep the
+  router binary focused and small.
+
+The named output is:
+
+```bash
+zig-out/bin/nullclaw-openwrt-armv7-cortex-a7
+```
+
+Expected artifact shape for this profile:
+
+```text
+ELF 32-bit LSB executable, ARM, EABI5, statically linked, stripped
+```
+
+Copy and smoke-test it on the router:
+
+```bash
+scp zig-out/bin/nullclaw-openwrt-armv7-cortex-a7 root@Gale-OW:/tmp/nullclaw
+ssh root@Gale-OW 'chmod +x /tmp/nullclaw && /tmp/nullclaw --version'
+```
+
+You can override the script defaults with environment variables:
+
+```bash
+CHANNELS=cli,telegram ENGINES=base,sqlite ./openwrt-compile.sh
+```
+
+Broader channel or memory-engine selections increase binary size and may need
+additional validation on the router.
+
 Make `nullclaw` available on `PATH`:
 
 macOS/Linux (zsh/bash):

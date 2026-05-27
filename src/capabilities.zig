@@ -164,6 +164,7 @@ fn collectRuntimeToolNames(
     var estimated: std.ArrayListUnmanaged([]const u8) = .empty;
     errdefer estimated.deinit(allocator);
     for (core_tool_names) |name| {
+        if (!build_options.enable_sqlite and std.mem.eql(u8, name, "sqlite_query")) continue;
         try estimated.append(allocator, name);
     }
     const optional_enabled = try collectOptionalTools(allocator, cfg_opt, .enabled);
@@ -489,6 +490,15 @@ test "buildManifestJson includes runtime_loaded when runtime tools are unavailab
     defer std.testing.allocator.free(manifest);
 
     try std.testing.expect(std.mem.indexOf(u8, manifest, "\"runtime_loaded\": [\"shell\"") != null);
+}
+
+test "buildManifestJson sqlite_query follows sqlite build option" {
+    // Regression: estimated capabilities must match SQLite-free tool builds.
+    const manifest = try buildManifestJson(std.testing.allocator, null, null);
+    defer std.testing.allocator.free(manifest);
+
+    const has_sqlite_query = std.mem.indexOf(u8, manifest, "\"sqlite_query\"") != null;
+    try std.testing.expectEqual(build_options.enable_sqlite, has_sqlite_query);
 }
 
 test "buildSummaryText includes availability sections" {

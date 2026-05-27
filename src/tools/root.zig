@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const memory_mod = @import("../memory/root.zig");
 const Memory = memory_mod.Memory;
 const bootstrap_mod = @import("../bootstrap/root.zig");
@@ -127,7 +128,7 @@ pub const spi = @import("spi.zig");
 pub const path_security = @import("path_security.zig");
 pub const process_util = @import("process_util.zig");
 pub const calculator = @import("calculator.zig");
-pub const sqlite_query = @import("sqlite_query.zig");
+pub const sqlite_query = if (build_options.enable_sqlite) @import("sqlite_query.zig") else struct {};
 pub const anonymize_text = @import("anonymize_text.zig");
 
 // ── Core types ──────────────────────────────────────────────────────
@@ -479,12 +480,14 @@ pub fn allTools(
     calt.* = .{};
     try list.append(allocator, calt.tool());
 
-    const sqt = try allocator.create(sqlite_query.SqliteQueryTool);
-    sqt.* = .{
-        .workspace_dir = workspace_dir,
-        .allowed_paths = opts.allowed_paths,
-    };
-    try list.append(allocator, sqt.tool());
+    if (build_options.enable_sqlite) {
+        const sqt = try allocator.create(sqlite_query.SqliteQueryTool);
+        sqt.* = .{
+            .workspace_dir = workspace_dir,
+            .allowed_paths = opts.allowed_paths,
+        };
+        try list.append(allocator, sqt.tool());
+    }
 
     const ant = try allocator.create(anonymize_text.AnonymizeTextTool);
     ant.* = .{};
@@ -936,10 +939,12 @@ test "all tools includes extras when enabled" {
 
     // Order: shell, file_read, file_write, file_edit, file_append, file_delete,
     //        file_read_hashed, file_edit_hashed, git, image_info, calculator,
-    //        sqlite_query, anonymize_text, memory_store, memory_recall,
-    //        memory_list, memory_forget, delegate, schedule, spawn, pushover,
-    //        http_request, web_search, web_fetch, browser = 25
-    try std.testing.expectEqual(@as(usize, 25), tools.len);
+    //        sqlite_query (when SQLite is enabled), anonymize_text,
+    //        memory_store, memory_recall, memory_list, memory_forget,
+    //        delegate, schedule, spawn, pushover, http_request, web_search,
+    //        web_fetch, browser = 24 or 25
+    const sqlite_tool_count: usize = if (build_options.enable_sqlite) 1 else 0;
+    try std.testing.expectEqual(@as(usize, 24 + sqlite_tool_count), tools.len);
 }
 
 test "all tools excludes extras when disabled" {
@@ -948,9 +953,28 @@ test "all tools excludes extras when disabled" {
 
     // Order: shell, file_read, file_write, file_edit, file_append, file_delete,
     //        file_read_hashed, file_edit_hashed, git, image_info, calculator,
-    //        sqlite_query, anonymize_text, memory_store, memory_recall,
-    //        memory_list, memory_forget, delegate, schedule, spawn = 20
-    try std.testing.expectEqual(@as(usize, 20), tools.len);
+    //        sqlite_query (when SQLite is enabled), anonymize_text,
+    //        memory_store, memory_recall, memory_list, memory_forget,
+    //        delegate, schedule, spawn = 19 or 20
+    const sqlite_tool_count: usize = if (build_options.enable_sqlite) 1 else 0;
+    try std.testing.expectEqual(@as(usize, 19 + sqlite_tool_count), tools.len);
+}
+
+test "all tools sqlite query follows sqlite build option" {
+    // Regression: SQLite-free builds must not import/register sqlite_query,
+    // otherwise cross-compilation without sqlite3.h fails before linking.
+    const tools = try allTools(std.testing.allocator, "/tmp/yc_test", .{});
+    defer deinitTools(std.testing.allocator, tools);
+
+    var saw_sqlite_query = false;
+    for (tools) |t| {
+        if (std.mem.eql(u8, t.name(), "sqlite_query")) {
+            saw_sqlite_query = true;
+            break;
+        }
+    }
+
+    try std.testing.expectEqual(build_options.enable_sqlite, saw_sqlite_query);
 }
 
 test "all tools apply configured descriptions and enabled filters" {
@@ -976,7 +1000,8 @@ test "all tools apply configured descriptions and enabled filters" {
 
     try std.testing.expect(!saw_shell);
     try std.testing.expect(saw_file_read);
-    try std.testing.expectEqual(@as(usize, 19), tools.len);
+    const sqlite_tool_count: usize = if (build_options.enable_sqlite) 1 else 0;
+    try std.testing.expectEqual(@as(usize, 18 + sqlite_tool_count), tools.len);
 }
 
 test "all tools defers shell sandbox initialization by default" {
